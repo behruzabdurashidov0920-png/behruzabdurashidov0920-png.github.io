@@ -151,20 +151,36 @@
   });
 
   const revealEls = $$(".reveal");
+  const revealTimers = new WeakMap();
+
+  const settleReveal = (el) => {
+    const running = revealTimers.get(el);
+    if (running) window.clearTimeout(running);
+    const timer = window.setTimeout(() => {
+      if (el.classList.contains("is-visible")) el.classList.add("is-revealed");
+    }, 1000);
+    revealTimers.set(el, timer);
+  };
 
   if (reduceMotion || !("IntersectionObserver" in window)) {
-    revealEls.forEach((el) => el.classList.add("is-visible"));
+    revealEls.forEach((el) => el.classList.add("is-visible", "is-revealed"));
   } else {
     const revealObserver = new IntersectionObserver(
-      (entries, observer) => {
+      (entries) => {
         entries.forEach((entry) => {
+          const el = entry.target;
+
           if (entry.isIntersecting) {
-            entry.target.classList.add("is-visible");
-            observer.unobserve(entry.target);
+            el.classList.add("is-visible");
+            settleReveal(el);
+          } else {
+            const timer = revealTimers.get(el);
+            if (timer) window.clearTimeout(timer);
+            el.classList.remove("is-visible", "is-revealed");
           }
         });
       },
-      { threshold: 0.12, rootMargin: "0px 0px -60px 0px" }
+      { threshold: 0, rootMargin: "-6% 0px -10% 0px" }
     );
     revealEls.forEach((el) => revealObserver.observe(el));
   }
@@ -311,15 +327,39 @@
      ------------------------------------------------------- */
   if (finePointer && !reduceMotion) {
     $$(".skill-card, .project").forEach((card) => {
+      let cardFrame = null;
+      let pointX = 0;
+      let pointY = 0;
+
+      const applyCardTilt = () => {
+        cardFrame = null;
+        const rect = card.getBoundingClientRect();
+        const px = Math.min(1, Math.max(0, (pointX - rect.left) / rect.width));
+        const py = Math.min(1, Math.max(0, (pointY - rect.top) / rect.height));
+
+        card.style.setProperty("--mx", `${pointX - rect.left}px`);
+        card.style.setProperty("--my", `${pointY - rect.top}px`);
+        card.style.setProperty("--cry", `${((px - 0.5) * 10).toFixed(2)}deg`);
+        card.style.setProperty("--crx", `${((0.5 - py) * 8).toFixed(2)}deg`);
+      };
+
       card.addEventListener(
         "pointermove",
         (event) => {
-          const rect = card.getBoundingClientRect();
-          card.style.setProperty("--mx", `${event.clientX - rect.left}px`);
-          card.style.setProperty("--my", `${event.clientY - rect.top}px`);
+          pointX = event.clientX;
+          pointY = event.clientY;
+          if (card.classList.contains("is-visible")) card.classList.add("is-revealed");
+          card.classList.add("is-tilting");
+          if (!cardFrame) cardFrame = window.requestAnimationFrame(applyCardTilt);
         },
         { passive: true }
       );
+
+      card.addEventListener("pointerleave", () => {
+        card.classList.remove("is-tilting");
+        card.style.setProperty("--crx", "0deg");
+        card.style.setProperty("--cry", "0deg");
+      });
     });
   }
 
